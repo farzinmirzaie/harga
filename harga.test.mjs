@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DISTRICTS } from './districts.js'
-import { monthsToTry, cheapest, bestShops, splitTrip, matches, rank, dropOutliers, nearestDistrict, readPrices, lookupMap, packSnapshot, unpackSnapshot, monthsBefore, median, typicalPrices, packHistory, unpackHistory, priceChange, changeSince, basketHistory, mapsUrl, SRC } from './harga.js'
+import { monthsToTry, cheapest, bestShops, splitTrip, matches, rank, dropOutliers, nearestDistrict, readPrices, lookupMap, packSnapshot, unpackSnapshot, monthsBefore, median, typicalPrices, packHistory, unpackHistory, priceChange, changeSince, basketHistory, mapsUrl, priceCount, fullEnough, SRC } from './harga.js'
 
 assert.deepEqual(monthsToTry(new Date('2026-09-30T17:00:00Z')), ['2026-10', '2026-09', '2026-08']) // 01:00 MYT on 1 Oct
 assert.deepEqual(monthsToTry(new Date('2026-01-05T00:00:00Z')), ['2026-01', '2025-12', '2025-11'])
@@ -87,6 +87,13 @@ assert.deepEqual(basketHistory(hist, []), [0, 0, 0])
 assert.equal(mapsUrl({ premise: 'KEDAI A', address: ' Jalan 1 ', district: 'Muar', state: 'Johor' }),
   'https://www.google.com/maps/search/?api=1&query=KEDAI%20A%2C%20Jalan%201%2C%20Muar%2C%20Johor')
 assert.ok(mapsUrl({ premise: 'KEDAI B', address: null, district: 'Muar' }).endsWith('query=KEDAI%20B%2C%20Muar'))
+
+// A thin new month is not used until it has half the previous month's shop prices
+assert.equal(priceCount(index), 6)
+const thin = new Map([[1, m({ 10: 5 })], [2, m({ 20: 3 })]])
+assert.ok(!fullEnough(thin, index)) // 2 of 6
+thin.get(1).set(20, { price: 4, date: '2026-09-02' })
+assert.ok(fullEnough(thin, index)) // 3 of 6
 
 // The browser imports hyparquet from a CDN; keep those pinned versions equal to the lockfile (npm updates only touch the lockfile)
 const lock = JSON.parse(readFileSync(new URL('./package-lock.json', import.meta.url))).packages

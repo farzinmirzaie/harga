@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { parquetRead, parquetReadObjects } from 'hyparquet'
 import { compressors } from 'hyparquet-compressors'
-import { SRC, monthsToTry, monthsBefore, readPrices, lookupMap, packSnapshot, typicalPrices, packHistory, unpackHistory } from '../harga.js'
+import { SRC, monthsToTry, monthsBefore, readPrices, lookupMap, packSnapshot, typicalPrices, packHistory, unpackHistory, priceCount, fullEnough } from '../harga.js'
 
 const out = process.argv[2] ?? 'data'
 const HISTORY = 12
@@ -17,16 +17,32 @@ async function get(url) {
   return r.arrayBuffer()
 }
 
-let month, buf
-for (const m of monthsToTry()) {
-  try { buf = await get(`${SRC}pricecatcher_${m}.parquet`); month = m; break }
-  catch (e) { if (e.status !== 404) throw e } // only a missing month falls through, as in the browser
+// Each month's file is read at most once: the newest two decide the snapshot month, and history reuses them.
+const read = new Map()
+async function readMonth(m) {
+  if (!read.has(m)) {
+    let file
+    try { file = await get(`${SRC}pricecatcher_${m}.parquet`) }
+    catch (e) { if (e.status === 404) { read.set(m, null); return null } throw e } // only a missing month falls through
+    read.set(m, await readPrices(file, parquetRead, compressors))
+  }
+  return read.get(m)
 }
-if (!buf) throw new Error('no PriceCatcher month found')
+
+// Newest published month, unless it has only just started: then the month before it.
+let month, data
+for (const m of monthsToTry()) if ((data = await readMonth(m))) { month = m; break }
+if (!data) throw new Error('no PriceCatcher month found')
+const [before] = monthsBefore(month, 2).slice(1), prev = await readMonth(before)
+if (prev && !fullEnough(data.index, prev.index)) {
+  console.log(`${month} has ${priceCount(data.index)} shop prices against ${priceCount(prev.index)} in ${before}: using ${before} until it fills in`)
+  month = before
+  data = prev
+}
 
 const lookup = async name => lookupMap(await parquetReadObjects({ file: await get(SRC + name), compressors }))
 const [items, premises] = await Promise.all([lookup('lookup_item.parquet'), lookup('lookup_premise.parquet')])
-const { index, latest } = await readPrices(buf, parquetRead, compressors)
+const { index, latest } = data
 if (index.size < 200) throw new Error(`only ${index.size} items in ${month}, refusing to publish`)
 
 const json = JSON.stringify(packSnapshot({ month, latest, index, items, premises }))
@@ -47,11 +63,11 @@ if (process.env.HISTORY_URL) {
 const perMonth = new Map([[month, typicalPrices(index)]])
 for (const m of monthsBefore(month, HISTORY).slice(1)) {
   if (published.has(m)) { perMonth.set(m, published.get(m)); continue }
-  let file
-  try { file = await get(`${SRC}pricecatcher_${m}.parquet`) }
-  catch (e) { if (e.status === 404) { console.log(`history: ${m} not published, skipped`); continue } throw e }
-  perMonth.set(m, typicalPrices((await readPrices(file, parquetRead, compressors)).index))
-  console.log(`history: ${m} downloaded`)
+  const past = await readMonth(m)
+  if (!past) { console.log(`history: ${m} not published, skipped`); continue }
+  perMonth.set(m, typicalPrices(past.index))
+  read.delete(m) // a parsed month is large; a full rebuild reads 11 of them
+  console.log(`history: ${m} read`)
 }
 const history = JSON.stringify(packHistory(perMonth))
 writeFileSync(`${out}/history.json`, history)

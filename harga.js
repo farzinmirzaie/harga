@@ -124,6 +124,11 @@ export function mapsUrl(p) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`
 }
 
+// A new month's file appears with only its first days of reports (60 items on 1 Dec 2026). Use it once it has
+// at least half as many shop prices as the month before; until then the previous, complete month is better.
+export const priceCount = index => [...index.values()].reduce((n, shops) => n + shops.size, 0)
+export const fullEnough = (newer, older) => priceCount(newer) >= priceCount(older) / 2
+
 // Remove likely data-entry errors: prices under a third or over three times the item's national median.
 export function dropOutliers(index) {
   for (const shops of index.values()) {

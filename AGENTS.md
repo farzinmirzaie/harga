@@ -35,7 +35,7 @@ npm run images      # regenerate product photos (needs review, see README)
 
 ## Data gotchas
 
-- PriceCatcher files: `https://storage.data.gov.my/pricecatcher/pricecatcher_YYYY-MM.parquet` plus `lookup_item.parquet` and `lookup_premise.parquet`. CORS is open. The current month returns 404 until KPDN publishes it, and only a 404 falls back to the previous month.
+- PriceCatcher files: `https://storage.data.gov.my/pricecatcher/pricecatcher_YYYY-MM.parquet` plus `lookup_item.parquet` and `lookup_premise.parquet`. CORS is open. The current month returns 404 until KPDN publishes it, and only a 404 falls back to the previous month. A new month's file appears with only a day or two of reports (60 items on 1 Dec 2026), so the snapshot build keeps the previous month until the new one has half its shop prices (`fullEnough()`). The browser's live fallback does not do this check.
 - The snapshot and history formats live in `packSnapshot()`/`unpackSnapshot()` and `packHistory()`/`unpackHistory()` in `harga.js`. Bump `v` if you change one.
 - The history is the nationwide median per item per month, using the same `median()` as the popup's "typical" price.
 - hyparquet returns INT64 columns as `BigInt` and DATE as `Date`. Convert at the boundary, in `readPrices()`.
